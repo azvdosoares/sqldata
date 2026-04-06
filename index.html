@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Simulador MySQL Educacional JÉFFERSON AZEVEDO</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/sql-wasm.js"></script>
+
+<style>
+
+body{
+    font-family: monospace;
+    background:#1e1e1e;
+    color:#00ff88;
+    margin:0;
+}
+
+header{
+    background:#000;
+    padding:15px;
+    text-align:center;
+    font-size:20px;
+}
+
+.aluno{
+    text-align:center;
+    font-size:16px;
+    margin-top:5px;
+}
+
+.container{
+    padding:20px;
+}
+
+/* EDITOR COM HIGHLIGHT */
+.editor{
+    position:relative;
+}
+
+#highlight{
+    position:absolute;
+    top:0;
+    left:0;
+    width:100%;
+    height:160px;
+    padding:10px;
+    white-space:pre-wrap;
+    pointer-events:none;
+    color:transparent;
+}
+
+.erro-linha{
+    background:rgba(255,0,0,0.3);
+    position:relative;
+}
+
+.erro-linha::before{
+    content:"";
+    width:10px;
+    height:10px;
+    background:red;
+    border-radius:50%;
+    position:absolute;
+    left:-15px;
+    top:2px;
+}
+
+textarea{
+    width:100%;
+    height:160px;
+    background:transparent;
+    color:#00ff88;
+    border:1px solid #00ff88;
+    padding:10px;
+    position:relative;
+    z-index:2;
+}
+
+button{
+    background:#00ff88;
+    color:black;
+    border:none;
+    padding:10px 20px;
+    margin-top:10px;
+    cursor:pointer;
+}
+
+.result{
+    margin-top:20px;
+    background:black;
+    padding:15px;
+    border:1px solid #00ff88;
+}
+
+.linha-erro{
+    background:#ff0000;
+    color:white;
+    padding:5px;
+    margin:5px 0;
+    font-weight:bold;
+}
+
+table{
+    border-collapse:collapse;
+    width:100%;
+}
+
+th, td{
+    border:1px solid #00ff88;
+    padding:6px;
+}
+
+footer{
+    background:black;
+    text-align:center;
+    padding:10px;
+    position:fixed;
+    bottom:0;
+    width:100%;
+}
+
+.print-area{
+    display:none;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+SIMULADOR MySQL EDUCACIONAL JÉFFERSON AZEVEDO 💻📚
+</header>
+
+<div class="aluno" id="nomeAluno"></div>
+
+<div class="container">
+
+<div class="editor">
+    <div id="highlight"></div>
+    <textarea id="sql" placeholder="Digite seu comando SQL aqui..."></textarea>
+</div>
+
+<br>
+
+<button onclick="executar()">Executar</button>
+<button onclick="limpar()">Limpar</button>
+<button onclick="desfazer()">Desfazer</button>
+<button onclick="refazer()">Refazer</button>
+<button onclick="copiar()">Copiar Código</button>
+<button onclick="imprimir()">Imprimir Atividade</button>
+
+<div class="result" id="saida"></div>
+
+</div>
+
+<div class="print-area" id="printArea"></div>
+
+<footer>
+© CRIAÇÃO E DIREITOS AUTORAIS JÉFFERSON AZEVEDO
+</footer>
+
+<script>
+
+let SQL;
+let databases = {};
+let currentDB = null;
+let aluno = "";
+
+let historico = [];
+let futuro = [];
+const LIMITE = 5;
+
+let linhaErroGlobal = -1;
+
+window.onload = function(){
+    aluno = prompt("Digite o nome do aluno:");
+    if(!aluno) aluno = "Aluno não informado";
+    document.getElementById("nomeAluno").innerHTML = "Aluno: " + aluno;
+};
+
+initSqlJs({
+    locateFile: file => 
+    "https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.8.0/" + file
+}).then(sql => {
+    SQL = sql;
+});
+
+/* HIGHLIGHT */
+document.getElementById("sql").addEventListener("input", function(){
+    atualizarHighlight();
+
+    let valor = this.value;
+
+    if(historico.length == 0 || historico[historico.length-1] !== valor){
+        historico.push(valor);
+        if(historico.length > LIMITE) historico.shift();
+        futuro = [];
+    }
+});
+
+function atualizarHighlight(){
+    let texto = document.getElementById("sql").value.split("\n");
+    let html = "";
+
+    texto.forEach((linha, i)=>{
+        if(i == linhaErroGlobal){
+            html += `<div class="erro-linha">${linha || " "}</div>`;
+        }else{
+            html += `<div>${linha || " "}</div>`;
+        }
+    });
+
+    document.getElementById("highlight").innerHTML = html;
+}
+
+/* HISTÓRICO */
+function desfazer(){
+    if(historico.length > 1){
+        let atual = historico.pop();
+        futuro.push(atual);
+        document.getElementById("sql").value = historico[historico.length-1];
+        atualizarHighlight();
+    }
+}
+
+function refazer(){
+    if(futuro.length > 0){
+        let proximo = futuro.pop();
+        historico.push(proximo);
+        document.getElementById("sql").value = proximo;
+        atualizarHighlight();
+    }
+}
+
+function limpar(){
+    document.getElementById("sql").value = "";
+    document.getElementById("saida").innerHTML = "";
+    linhaErroGlobal = -1;
+    atualizarHighlight();
+}
+
+/* COPIAR */
+function copiar(){
+    let texto = document.getElementById("sql");
+    texto.select();
+    document.execCommand("copy");
+    alert("Código copiado!");
+}
+
+/* IMPRESSÃO */
+function imprimir(){
+
+    let sql = document.getElementById("sql").value;
+    let resultado = document.getElementById("saida").innerHTML;
+    let data = new Date().toLocaleString();
+
+    let relatorio = `
+        <h1>ATIVIDADE SQL</h1>
+        <hr>
+        <p><b>Aluno:</b> ${aluno}</p>
+        <p><b>Data:</b> ${data}</p>
+        <h2>Comandos SQL</h2>
+        <pre>${sql}</pre>
+        <h2>Resultado</h2>
+        ${resultado}
+    `;
+
+    document.getElementById("printArea").innerHTML = relatorio;
+    window.print();
+}
+
+function erro(msg){
+    return `<div class="linha-erro">${msg}</div>`;
+}
+
+/* CONVERSÃO */
+function converterMySQLparaSQLite(sql){
+    sql = sql.replace(/int\s+auto_increment\s+primary\s+key/gi, 
+                     "INTEGER PRIMARY KEY AUTOINCREMENT");
+    sql = sql.replace(/engine\s*=\s*\w+/gi, "");
+    return sql;
+}
+
+/* EXECUTAR CORRIGIDO */
+function executar(){
+
+    let comando = document.getElementById("sql").value.trim();
+    let saida = document.getElementById("saida");
+
+    linhaErroGlobal = -1;
+    atualizarHighlight();
+
+    if(comando == ""){
+        saida.innerHTML = erro("Digite um comando SQL");
+        return;
+    }
+
+    let comandos = comando.split(";");
+    let resultadoHTML = "";
+
+    comandos.forEach((cmd) => {
+
+        let original = cmd.trim();
+        if(original == "") return;
+
+        let lower = original.toLowerCase();
+
+        try{
+
+            if(lower.startsWith("create database")){
+                let nome = original.split(" ")[2];
+                databases[nome] = new SQL.Database();
+                resultadoHTML += "Database "+nome+" criado<br>";
+            }
+
+            else if(lower.startsWith("use")){
+                let nome = original.split(" ")[1];
+
+                if(databases[nome]){
+                    currentDB = databases[nome];
+                    resultadoHTML += "Usando banco "+nome+"<br>";
+                }else{
+                    resultadoHTML += erro("Database não existe");
+                }
+            }
+
+            else{
+
+                if(!currentDB){
+                    resultadoHTML += erro("Selecione um banco primeiro");
+                    return;
+                }
+
+                let convertido = converterMySQLparaSQLite(original);
+                let res = currentDB.exec(convertido);
+
+                if(res.length > 0){
+
+                    res.forEach(tabela => {
+
+                        resultadoHTML += "<table><tr>";
+
+                        tabela.columns.forEach(c=>{
+                            resultadoHTML += "<th>"+c+"</th>";
+                        });
+
+                        resultadoHTML += "</tr>";
+
+                        tabela.values.forEach(linha=>{
+
+                            resultadoHTML += "<tr>";
+
+                            linha.forEach(v=>{
+                                resultadoHTML += "<td>"+v+"</td>";
+                            });
+
+                            resultadoHTML += "</tr>";
+
+                        });
+
+                        resultadoHTML += "</table><br>";
+
+                    });
+
+                }else{
+                    resultadoHTML += "Comando executado com sucesso<br>";
+                }
+            }
+
+        }catch(e){
+
+            linhaErroGlobal = encontrarLinhaErro(comando);
+            atualizarHighlight();
+
+            resultadoHTML += erro("Erro de sintaxe SQL");
+        }
+
+    });
+
+    saida.innerHTML = resultadoHTML;
+}
+
+/* DETECTAR LINHA */
+function encontrarLinhaErro(texto){
+    let pos = document.getElementById("sql").selectionStart;
+    return texto.substring(0, pos).split("\n").length - 1;
+}
+
+</script>
+
+</body>
+</html>
